@@ -1,0 +1,63 @@
+using UnityEngine;
+using System.Collections;
+
+/// <summary>
+/// キノコ全体の管理クラス
+/// MelodyChallenge からの「このキノコを光らせて」命令を受け取る
+/// </summary>
+public class MushroomManager : MonoBehaviour
+{
+    public static MushroomManager Instance { get; private set; }
+
+    private MushroomNote[] mushrooms;
+
+    void Awake()
+    {
+        if (Instance == null) Instance = this;
+        else Destroy(gameObject);
+    }
+
+    void Start()
+    {
+        // シーン上の全キノコを取得（noteIndex 順にソート）
+        var objs = GameObject.FindGameObjectsWithTag("Mushroom");
+        mushrooms = new MushroomNote[8];
+
+        foreach (var obj in objs)
+        {
+            var note = obj.GetComponent<MushroomNote>();
+            if (note != null && note.noteIndex < 8)
+            {
+                mushrooms[note.noteIndex] = note;
+            }
+        }
+
+        Debug.Log($"[MushroomManager] {objs.Length} 本のキノコを登録しました");
+    }
+
+    /// <summary>指定した noteIndex のキノコをお題として光らせる（音は鳴らさない）</summary>
+    public void HighlightMushroom(int noteIndex)
+    {
+        if (noteIndex < 0 || noteIndex >= mushrooms.Length) return;
+        if (mushrooms[noteIndex] == null) return;
+
+        StartCoroutine(mushrooms[noteIndex].ShowHint());
+    }
+
+    /// <summary>全キノコを虹色エフェクトで光らせる（クリア演出）</summary>
+    public void PlayRainbowAll(float duration = 2.5f)
+    {
+        foreach (var m in mushrooms)
+        {
+            if (m != null)
+                StartCoroutine(m.PlayRainbow(duration));
+        }
+    }
+
+    /// <summary>指定した noteIndex のキノコの Transform を返す（NoteCompass 用）</summary>
+    public Transform GetMushroomTransform(int noteIndex)
+    {
+        if (noteIndex < 0 || noteIndex >= mushrooms.Length) return null;
+        return mushrooms[noteIndex]?.transform;
+    }
+}
