@@ -32,6 +32,7 @@ public class MushroomNote : MonoBehaviour
     private bool isOnCooldown = false;
     [HideInInspector] public bool isActive = false;
     private float pulseOffset;
+    private ParticleSystem sporeParticles;
 
     void Start()
     {
@@ -55,6 +56,46 @@ public class MushroomNote : MonoBehaviour
             r.material.color = glowColor;
             r.material.EnableKeyword("_EMISSION");
         }
+
+        SetupSporeParticles();
+    }
+
+    /// <summary>踏んだ後に舞う胞子パーティクル（リアリティUP施策）</summary>
+    void SetupSporeParticles()
+    {
+        var sporeObj = new GameObject("SporeParticles");
+        sporeObj.transform.SetParent(transform, false);
+        sporeObj.transform.localPosition = Vector3.up * 0.3f;
+
+        sporeParticles = sporeObj.AddComponent<ParticleSystem>();
+        var main = sporeParticles.main;
+        main.loop = false;
+        main.duration = 1f;
+        main.startLifetime = 1.2f;
+        main.startSpeed = 0.5f;
+        main.startSize = 0.05f;
+        main.startColor = glowColor;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+        var emission = sporeParticles.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 12) });
+
+        var shape = sporeParticles.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 25f;
+        shape.radius = 0.3f;
+
+        var renderer = sporeObj.GetComponent<ParticleSystemRenderer>();
+        renderer.material = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+
+        sporeParticles.Stop();
+    }
+
+    /// <summary>踏んだ後に胞子を舞わせる</summary>
+    void EmitSpores()
+    {
+        sporeParticles?.Play();
     }
 
     void Update()
@@ -137,17 +178,19 @@ public class MushroomNote : MonoBehaviour
         // MelodyChallenge に通知
         MelodyChallenge.Instance?.OnMushroomActivated(noteIndex);
 
-        // Scale bounce
+        // Scale bounce（リアリティUP: より弾む反応を強調）
         Vector3 orig = transform.localScale;
         float t = 0f;
         while (t < 0.15f)
         {
             t += Time.deltaTime;
-            float s = 1f + Mathf.Sin(t / 0.15f * Mathf.PI) * 0.25f;
+            float s = 1f + Mathf.Sin(t / 0.15f * Mathf.PI) * 0.4f;
             transform.localScale = orig * s;
             yield return null;
         }
         transform.localScale = orig;
+
+        EmitSpores();
 
         yield return new WaitForSeconds(0.8f);
         isActive = false;

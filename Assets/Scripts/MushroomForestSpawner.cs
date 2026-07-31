@@ -329,6 +329,10 @@ public class MushroomForestSpawner : MonoBehaviour
 
         // 巨大はトリガーも広め
         if (isGiant) anim.triggerRadius = Mathf.Max(anim.triggerRadius, scale * 0.9f);
+
+        // 風で自然に揺れるように（NeuroBurst リアリティUP施策・自動付与）
+        var sway = root.AddComponent<MushroomWindSway>();
+        sway.swayAmount = Mathf.Lerp(1.5f, 4f, Mathf.InverseLerp(0.2f, 2.4f, scale));
     }
 
     void ApplyMat(GameObject go, Color col, Color emission)

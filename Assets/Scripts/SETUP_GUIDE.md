@@ -107,6 +107,34 @@ Hierarchy → `GameLogic` → Inspector → Melody Challenge → Difficulty
 Inspector で arrowRect / arrowImage を確認してください。
 △の白い正方形が矢印の代わりに使われます（スプライト差し替え可）。
 
+## 🧑‍🤝‍🧑 追加システム（NeuroBurstチーム / 自動化済み・手動セットアップ不要）
+
+以下は `GameSystemsBootstrap.cs` / 各スクリプト自身の `RuntimeInitializeOnLoadMethod`
+により **Play時に自動生成される** ため、Step 1-3 に加えて手動でGameObjectを
+作る必要はない。詳細な実装経緯は `TEAM_BACKLOG.md` / `DESIGN_PROPOSAL.md` 参照。
+
+| ファイル | 役割 | 自動生成 |
+|---|---|---|
+| `GameSystemsBootstrap.cs` | 下記システムをPlay時にまとめて生成・配線 | ✅ |
+| `PointSystem.cs` | 探索ポイント(EP)・レベル・アンロック管理 | ✅ |
+| `PointSystemUI.cs` | EP/レベルバー/レベルアップバナーのHUD | ✅ |
+| `OrbSpawner.cs` / `ExplorationOrb.cs` | 探索オーブの出現・収集 | ✅ |
+| `ForestAwakening.cs` | メロディクリア数に応じた森の段階的覚醒演出 | ✅ |
+| `FireflySystem.cs` | 蛍パーティクル | ✅ |
+| `EnvironmentSetup.cs` | 霧・アンビエントライト・時間帯プリセット | ✅ |
+| `BloomSetup.cs` | Bloom/Color Grading/Vignette (URP Post Processing) | ✅ |
+| `PuddleReflection.cs` | 水たまり反射演出 | ✅ |
+| `StoneTabletSpawner.cs` / `StoneTablet.cs` | 石碑5個の配置・ストーリー解放 | ✅ |
+| `MushroomWindSway.cs` | キノコの風揺れ（`MushroomForestSpawner`生成時に自動付与） | ✅（生成元経由）|
+| `FootstepSystem.cs` | 足音（地形タグ別・走行時テンポアップ）| 手動アタッチ（Player） |
+
+手動調整が必要なのは、各コンポーネントのInspector上の数値（EP上限・オーブ数・
+霧の濃さ等）のチューニングのみ。
+
+### 新しい操作
+- **Shift**: 走る（足音のテンポも変わる）
+- **Space**: ジャンプ（着地時に軽いスクワット演出）
+
 ## トラブルシューティング
 
 | 症状 | 解決方法 |

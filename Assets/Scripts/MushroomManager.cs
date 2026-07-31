@@ -33,6 +33,38 @@ public class MushroomManager : MonoBehaviour
         }
 
         Debug.Log($"[MushroomManager] {objs.Length} 本のキノコを登録しました");
+
+        StartCoroutine(BindLevelUpEvent());
+    }
+
+    // game-designer決定: レベルアップ報酬は「キノコの色」をアンロックする方式に統一
+    IEnumerator BindLevelUpEvent()
+    {
+        float waited = 0f;
+        while (PointSystem.Instance == null && waited < 5f)
+        {
+            waited += Time.deltaTime;
+            yield return null;
+        }
+        if (PointSystem.Instance != null)
+            PointSystem.Instance.OnLevelUp += OnLevelUp;
+    }
+
+    void OnDestroy()
+    {
+        if (PointSystem.Instance != null)
+            PointSystem.Instance.OnLevelUp -= OnLevelUp;
+    }
+
+    void OnLevelUp(int newLevel)
+    {
+        Color unlockColor = PointSystem.Instance.GetLevelColor();
+        foreach (var m in mushrooms)
+        {
+            if (m != null)
+                StartCoroutine(m.PlayRainbow(1.2f)); // 簡易セレブレーション（色そのものはUI側のLevelUpバナーで提示）
+        }
+        Debug.Log($"[MushroomManager] Lv{newLevel} 到達 — 新しいキノコカラーをアンロック: {unlockColor}");
     }
 
     /// <summary>指定した noteIndex のキノコをお題として光らせる（音は鳴らさない）</summary>
