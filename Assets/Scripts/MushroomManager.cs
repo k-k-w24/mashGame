@@ -92,4 +92,22 @@ public class MushroomManager : MonoBehaviour
         if (noteIndex < 0 || noteIndex >= mushrooms.Length) return null;
         return mushrooms[noteIndex]?.transform;
     }
+
+    /// <summary>指定位置から最も近いキノコを返す（Xキーの「攻撃」= 手動発動用）</summary>
+    public MushroomNote GetNearestMushroom(Vector3 position)
+    {
+        MushroomNote nearest = null;
+        float nearestDist = float.MaxValue;
+        foreach (var m in mushrooms)
+        {
+            if (m == null) continue;
+            float d = Vector3.Distance(position, m.transform.position);
+            if (d < nearestDist)
+            {
+                nearestDist = d;
+                nearest = m;
+            }
+        }
+        return nearest;
+    }
 }

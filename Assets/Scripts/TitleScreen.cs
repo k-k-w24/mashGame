@@ -160,9 +160,15 @@ public class TitleScreen : MonoBehaviour
             new Vector2(0f, 150f), new Vector2(560f, 160f),
             new Color(0.7f, 1f, 0.75f));
 
+        // [バグ修正] タッチ実機ではWASD/Space等のキーが存在せず誤案内になっていたため、
+        // GameUI.cs等と同じApplication.isMobilePlatform分岐に合わせる
+        string controlsHint = Application.isMobilePlatform
+            ? "左下スティック:移動　右下ボタン:ジャンプ"
+            : "WASD/矢印:移動　Shift:走る　Space/C:ジャンプ　X:キノコに反応";
         subTitleText = CreateTMP("Subtitle", card.transform,
-            "キノコに近づいてメロディを奏でよう", 28,
-            new Vector2(0f, 40f), new Vector2(520f, 60f),
+            "キノコに近づいてメロディを奏でよう\n" +
+            $"<size=70%>{controlsHint}</size>", 28,
+            new Vector2(0f, 30f), new Vector2(560f, 100f),
             new Color(0.85f, 0.95f, 0.9f));
 
         startButton = CreateButton(card.transform, "StartButton", "はじめる",
@@ -174,7 +180,7 @@ public class TitleScreen : MonoBehaviour
             new Color(0.45f, 0.22f, 0.28f), new Color(1f, 0.9f, 0.9f));
 
         hintText = CreateTMP("Hint", card.transform,
-            "スペース / Enter でもスタート", 22,
+            Application.isMobilePlatform ? "画面をタップしてスタート" : "スペース / Enter でもスタート", 22,
             new Vector2(0f, -230f), new Vector2(500f, 40f),
             new Color(1f, 1f, 0.85f, 0.8f));
 
@@ -374,7 +380,7 @@ public class TitleScreen : MonoBehaviour
             canStart = true;
             if (startButton != null) startButton.interactable = true;
             if (exitButton != null) exitButton.interactable = true;
-            if (hintText != null) hintText.text = "スペース / Enter でもスタート";
+            if (hintText != null) hintText.text = Application.isMobilePlatform ? "画面をタップしてスタート" : "スペース / Enter でもスタート";
         }
     }
 

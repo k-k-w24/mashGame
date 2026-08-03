@@ -25,15 +25,30 @@ public class QuitHotkey : MonoBehaviour
         var kb = Keyboard.current;
         if (kb == null) return;
 
-        bool quit =
-            kb.escapeKey.wasPressedThisFrame ||
-            kb.qKey.wasPressedThisFrame ||
-            kb[Key.Escape].wasPressedThisFrame;
+        bool escPressed = kb.escapeKey.wasPressedThisFrame;
+        bool qPressed   = kb.qKey.wasPressedThisFrame;
+        if (!escPressed && !qPressed) return;
 
-        if (!quit) return;
+        var gm = GameManager.Instance;
+        bool inTitle = gm == null || gm.currentState == GameManager.GameState.Title;
 
-        Debug.Log("[QuitHotkey] Esc/Q を検出 → 終了します。Gameビューにフォーカスがあるか確認済み想定。");
-        QuitNow();
+        // タイトル画面（またはGameManager未生成）では従来どおりEsc/Qどちらでも即終了
+        if (inTitle)
+        {
+            Debug.Log("[QuitHotkey] タイトルでEsc/Qを検出 → 終了します。");
+            QuitNow();
+            return;
+        }
+
+        // プレイ中はQのすぐ隣にWASDがあり誤操作で即終了しやすいため、Qでの即終了は行わない。
+        // Escはポーズの開閉のみに変更する（[🔬 QA] レビュー指摘：誤操作防止）。
+        if (escPressed)
+        {
+            if (gm.currentState == GameManager.GameState.Playing)
+                gm.ChangeState(GameManager.GameState.Paused);
+            else if (gm.currentState == GameManager.GameState.Paused)
+                gm.ChangeState(GameManager.GameState.Playing);
+        }
     }
 
     public static void QuitNow()

@@ -33,6 +33,7 @@ public class MushroomNote : MonoBehaviour
     [HideInInspector] public bool isActive = false;
     private float pulseOffset;
     private ParticleSystem sporeParticles;
+    private Transform playerTransform;
 
     void Start()
     {
@@ -58,6 +59,9 @@ public class MushroomNote : MonoBehaviour
         }
 
         SetupSporeParticles();
+
+        var playerObj = GameObject.FindWithTag("Player");
+        if (playerObj != null) playerTransform = playerObj.transform;
     }
 
     /// <summary>踏んだ後に舞う胞子パーティクル（リアリティUP施策）</summary>
@@ -109,9 +113,13 @@ public class MushroomNote : MonoBehaviour
 
         // Glow pulse (more dramatic)
         float pulse = (Mathf.Sin(Time.time * 2.5f + pulseOffset) + 1f) * 0.5f;
-        float intensity = isActive
-            ? glowActiveIntensity
-            : glowBaseIntensity * (0.5f + pulse * 0.5f);
+        float intensity;
+        if (isActive)
+            intensity = glowActiveIntensity;
+        else if (isOnCooldown)
+            intensity = glowBaseIntensity * 0.25f; // クールダウン中は暗めにして「今は反応しない」ことを見た目で伝える
+        else
+            intensity = glowBaseIntensity * (0.5f + pulse * 0.5f);
 
         foreach (var r in renderers)
         {
@@ -121,16 +129,32 @@ public class MushroomNote : MonoBehaviour
         // Check proximity to player
         if (!isOnCooldown)
         {
-            GameObject player = GameObject.FindWithTag("Player");
-            if (player != null)
+            if (playerTransform == null)
             {
-                float dist = Vector3.Distance(transform.position, player.transform.position);
+                GameObject player = GameObject.FindWithTag("Player");
+                if (player != null) playerTransform = player.transform;
+            }
+
+            if (playerTransform != null)
+            {
+                float dist = Vector3.Distance(transform.position, playerTransform.position);
                 if (dist < activationDistance)
                 {
                     StartCoroutine(PlayNote());
                 }
             }
         }
+    }
+
+    /// <summary>Xキー(「攻撃」)による手動発動。近接自動発動と同じクールダウン/距離判定を使い、
+    /// 発動できたかどうかを返す（PlayerController.cs から呼ばれる）。</summary>
+    public bool TryManualActivate(Vector3 fromPosition)
+    {
+        if (isOnCooldown) return false;
+        if (Vector3.Distance(transform.position, fromPosition) > activationDistance) return false;
+
+        StartCoroutine(PlayNote());
+        return true;
     }
 
     /// <summary>MelodyChallenge からお題ヒントとして光らせる（音は鳴らさない）</summary>

@@ -23,6 +23,7 @@ public class ExplorationOrb : MonoBehaviour
     private Renderer orbRenderer;
     private bool collected = false;
     private float phaseOffset;
+    private Transform playerTransform;
 
     void Start()
     {
@@ -66,10 +67,16 @@ public class ExplorationOrb : MonoBehaviour
 
         while (!collected)
         {
-            GameObject player = GameObject.FindWithTag("Player");
-            if (player != null)
+            // 毎回FindWithTagするのではなく、一度取得できたらキャッシュする
+            if (playerTransform == null)
             {
-                float dist = Vector3.Distance(transform.position, player.transform.position);
+                GameObject player = GameObject.FindWithTag("Player");
+                if (player != null) playerTransform = player.transform;
+            }
+
+            if (playerTransform != null)
+            {
+                float dist = Vector3.Distance(transform.position, playerTransform.position);
                 if (dist < collectRadius)
                 {
                     StartCoroutine(Collect());

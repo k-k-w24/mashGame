@@ -57,12 +57,40 @@ public class MelodyChallenge : MonoBehaviour
     private bool isListening = false;
     private int score = 0;
     private int combo = 0;
+    private Coroutine inputTimeoutCoroutine;
 
     // イベント
-    public System.Action<int> OnCorrectNote;    // 正解した noteIndex
+    public System.Action<int> OnCorrectNote;    // 正解した noteIndex（見た目/音のフィードバック用。リトライ時も毎回発火）
     public System.Action<int> OnMelodyComplete; // クリアしたメロディのスコア
     public System.Action OnMistake;             // ミス
     public System.Action<int> OnStartListening; // 入力待機開始（引数=最初のターゲットnoteIndex）
+
+    /// <summary>EP付与のみに使う「このメロディで初めて到達した進捗」の通知。
+    /// ミス→リトライで既に正解済みの音を再度当てても連打でEPを稼げないようにするため、
+    /// OnCorrectNoteとは分離している（[パフォーマンス/経済バランス] レビュー指摘）。</summary>
+    public System.Action<int> OnEPEligibleNote;
+    private int highestNoteIndexThisMelody = -1;
+
+    // [ユーモア注入] 毎回同じ一言だと味気ないので、いくつかの言い回しからランダムに選ぶ
+    private static readonly string[] WatchLines = {
+        "👀 よく見てて！", "👀 目を離さないでね", "👀 森が歌うよ、集中！",
+    };
+    private static readonly string[] ListenLines = {
+        "🍄 キノコを叩いて！", "🍄 さあ、同じ歌を返して！", "🍄 覚えてる？順番どおりに！",
+    };
+    private static readonly string[] RetryLines = {
+        "😅 もう一度！", "😅 惜しい、いやこれっぽっちも惜しくない！", "😅 森はやり直しに寛容です",
+    };
+    private static readonly string[] TimeoutLines = {
+        "⌛ 時間切れ！ もう一度！", "⌛ キノコも待ちくたびれました…", "⌛ のんびりしすぎ！ もう一度！",
+    };
+
+    string RandomLine(string[] lines) => lines[Random.Range(0, lines.Length)];
+
+    // RetryAfterDelay()が「直前のミスは入力時間切れだったか」を判定するためのフラグ。
+    // 以前はstatusText.textに"時間切れ"という文字列が含まれるかで判定していたが、
+    // メッセージのバリエーションを増やしたことで文字列判定が壊れるため、明示的なboolに変更した。
+    private bool lastMistakeWasTimeout;
 
     void Awake()
     {
@@ -115,6 +143,7 @@ public class MelodyChallenge : MonoBehaviour
         currentMelodyIndex = Mathf.Clamp(melodyIndex, 0, melodies.Length - 1);
         currentNoteIndex = 0;
         combo = 0;
+        highestNoteIndexThisMelody = -1;
 
         if (statusText != null)
             statusText.text = $"♪ {melodies[currentMelodyIndex].title}";
@@ -129,7 +158,7 @@ public class MelodyChallenge : MonoBehaviour
         isShowingChallenge = true;
 
         if (statusText != null)
-            statusText.text = "👀 よく見てて！";
+            statusText.text = RandomLine(WatchLines);
 
         yield return new WaitForSeconds(0.5f);
 
@@ -145,11 +174,13 @@ public class MelodyChallenge : MonoBehaviour
         isListening = true;
 
         if (statusText != null)
-            statusText.text = "🍄 キノコを叩いて！";
+            statusText.text = RandomLine(ListenLines);
 
         // コンパス・ビジュアライザーに通知
         if (melody.noteSequence.Length > 0)
             OnStartListening?.Invoke(melody.noteSequence[0]);
+
+        StartInputTimeout();
     }
 
     /// <summary>MushroomNote.cs からキノコが踏まれた時に呼ぶ</summary>
@@ -167,7 +198,12 @@ public class MelodyChallenge : MonoBehaviour
             int noteScore = 100 + (combo - 1) * 50; // コンボボーナス
             score += noteScore;
 
+            // ミス→リトライで既に通過済みの音を再び正解しても、EPは初回到達時のみ付与する
+            bool isNewProgress = currentNoteIndex > highestNoteIndexThisMelody;
+            if (isNewProgress) highestNoteIndexThisMelody = currentNoteIndex;
+
             OnCorrectNote?.Invoke(noteIndex);
+            if (isNewProgress) OnEPEligibleNote?.Invoke(noteIndex);
             Debug.Log($"[MelodyChallenge] ✅ 正解！ note={noteIndex}, combo={combo}, +{noteScore}点");
 
             currentNoteIndex++;
@@ -176,7 +212,13 @@ public class MelodyChallenge : MonoBehaviour
             {
                 // メロディクリア！
                 isListening = false;
+                StopInputTimeout();
                 StartCoroutine(HandleMelodyComplete());
+            }
+            else
+            {
+                // 次の音も同じ猶予時間で入力できるよう、タイマーをリセットする。
+                StartInputTimeout();
             }
         }
         else
@@ -187,8 +229,48 @@ public class MelodyChallenge : MonoBehaviour
             Debug.Log($"[MelodyChallenge] ❌ ミス！ expected={expected}, got={noteIndex}");
 
             isListening = false;
+            StopInputTimeout();
+            lastMistakeWasTimeout = false;
             StartCoroutine(RetryAfterDelay());
         }
+    }
+
+    /// <summary>
+    /// 各音符に設定された入力猶予を適用する。コルーチンを1本に保つことで、
+    /// 正解後の古いタイマーが次の音符を誤って失敗扱いにすることを防ぐ。
+    /// </summary>
+    void StartInputTimeout()
+    {
+        StopInputTimeout();
+        if (inputTimeLimit > 0f)
+            inputTimeoutCoroutine = StartCoroutine(WaitForInputTimeout());
+    }
+
+    void StopInputTimeout()
+    {
+        if (inputTimeoutCoroutine == null) return;
+        StopCoroutine(inputTimeoutCoroutine);
+        inputTimeoutCoroutine = null;
+    }
+
+    IEnumerator WaitForInputTimeout()
+    {
+        yield return new WaitForSeconds(inputTimeLimit);
+
+        // 直前の正解・ミス・クリアで入力待機を終えているなら何もしない。
+        if (!isListening) yield break;
+
+        combo = 0;
+        isListening = false;
+        inputTimeoutCoroutine = null;
+        OnMistake?.Invoke();
+
+        if (statusText != null)
+            statusText.text = RandomLine(TimeoutLines);
+
+        Debug.Log("[MelodyChallenge] ⌛ 入力時間切れ");
+        lastMistakeWasTimeout = true;
+        StartCoroutine(RetryAfterDelay());
     }
 
     IEnumerator HandleMelodyComplete()
@@ -209,6 +291,9 @@ public class MelodyChallenge : MonoBehaviour
         if (nextIndex < melodies.Length)
         {
             score = 0;
+            // GameManager は HandleLevelClear() で LevelClear 状態に遷移したままなので、
+            // 次の曲を裏で始める前に Playing へ戻して2つの状態機械を同期させる
+            GameManager.Instance?.ChangeState(GameManager.GameState.Playing);
             StartChallenge(nextIndex);
         }
         else
@@ -220,12 +305,17 @@ public class MelodyChallenge : MonoBehaviour
 
     IEnumerator RetryAfterDelay()
     {
-        if (statusText != null)
-            statusText.text = "😅 もう一度！";
+        if (statusText != null && !lastMistakeWasTimeout)
+            statusText.text = RandomLine(RetryLines);
 
         yield return new WaitForSeconds(retryDelay);
         currentNoteIndex = 0;
         StartCoroutine(ShowMelody());
+    }
+
+    void OnDisable()
+    {
+        StopInputTimeout();
     }
 
     public int GetCurrentScore() => score;

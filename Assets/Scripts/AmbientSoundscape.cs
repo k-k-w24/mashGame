@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections;
 
 /// <summary>
 /// 環境音サウンドスケープ - 森の雰囲気を作る手続き的サウンド
@@ -20,6 +21,7 @@ public class AmbientSoundscape : MonoBehaviour
     private AudioSource cricketSrc;
     private AudioSource toneSrc;
     private float nextWind;
+    private float swooshBoost = 1f; // windSwooshIntervalで周期的に膨らむ突風感（以前は宣言だけで未使用だった）
 
     // -------------------------------------------------------------------
     void Start()
@@ -35,11 +37,32 @@ public class AmbientSoundscape : MonoBehaviour
     {
         // 風のそよぎ：周期的にボリュームを揺らす
         float breathe = 0.5f + 0.5f * Mathf.Sin(Time.time * 0.3f);
-        windSrc.volume = windVolume * (0.6f + breathe * 0.4f);
+        windSrc.volume = windVolume * (0.6f + breathe * 0.4f) * swooshBoost;
 
         // 夜の虫の声：ゆっくりフェード
         float cricket = 0.5f + 0.5f * Mathf.Sin(Time.time * 0.07f + 1.2f);
         cricketSrc.volume = cricketVolume * (0.5f + cricket * 0.5f);
+
+        // windSwooshInterval おきに一瞬だけ強い突風を吹かせる（単調なループを崩す）
+        if (Time.time >= nextWind)
+        {
+            nextWind = Time.time + windSwooshInterval + Random.Range(-1.5f, 1.5f);
+            StartCoroutine(WindSwoosh());
+        }
+    }
+
+    IEnumerator WindSwoosh()
+    {
+        float duration = 1.6f;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float phase = elapsed / duration;
+            swooshBoost = 1f + Mathf.Sin(phase * Mathf.PI) * 0.8f; // 山なりに一瞬膨らむ
+            yield return null;
+        }
+        swooshBoost = 1f;
     }
 
     // -------------------------------------------------------------------

@@ -41,12 +41,14 @@ public class HighScoreManager : MonoBehaviour
         if (state == GameManager.GameState.AllClear || state == GameManager.GameState.GameOver)
         {
             int score = GameManager.Instance.GetTotalScore();
-            TryUpdateHighScore(score);
+            // ゲームオーバー（失敗）は「クリア回数」に数えない
+            bool isClear = state == GameManager.GameState.AllClear;
+            TryUpdateHighScore(score, isClear);
             RefreshUI();
         }
     }
 
-    public bool TryUpdateHighScore(int newScore)
+    public bool TryUpdateHighScore(int newScore, bool countAsClear = true)
     {
         bool isNewRecord = newScore > HighScore;
 
@@ -69,9 +71,12 @@ public class HighScoreManager : MonoBehaviour
             }
         }
 
-        // クリア回数
-        int clears = TotalClears + 1;
-        PlayerPrefs.SetInt(KEY_CLEARS, clears);
+        // クリア回数（全曲クリア時のみカウント）
+        if (countAsClear)
+        {
+            int clears = TotalClears + 1;
+            PlayerPrefs.SetInt(KEY_CLEARS, clears);
+        }
         PlayerPrefs.Save();
 
         return isNewRecord;

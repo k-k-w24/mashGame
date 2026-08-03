@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections.Generic;
 
 /// <summary>
 /// キノコの森スポウナー（野心モード）
@@ -32,7 +33,9 @@ public class MushroomForestSpawner : MonoBehaviour
     public float glowBaseIntensity = 1.0f;
     public float glowPulseSpeed    = 1.8f;
     [Range(0f, 1f)]
-    public float largeLightChance = 0.35f; // 大キノコにライトを付ける確率（巨大は常時、中以下は無し）
+    // [パフォーマンス] 0.35だと大キノコ250体中の約90体＋巨大10体で同時点灯ライトが100個規模になり
+    // 実機でのスタッター要因になりうるため、間引いてエミッションのみで光る個体を増やした
+    public float largeLightChance = 0.15f; // 大キノコにライトを付ける確率（巨大は常時、中以下は無し）
     public float giantLightIntensity = 4.5f;
     public float giantLightRangeMul  = 5.0f;
 
@@ -164,11 +167,12 @@ public class MushroomForestSpawner : MonoBehaviour
         {
             ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
             ground.name = "Ground";
-            var mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-            mat.color = new Color(0.08f, 0.22f, 0.08f);
-            ground.GetComponent<Renderer>().material = mat;
             Debug.Log("[MushroomForest] Ground が無かったので新規作成しました");
         }
+
+        // [バグ修正] FootstepSystem.terrainSoundsが"Ground"タグを参照しているが、
+        // このタグが実在せず地面にも付いていなかったため、足音が常にUntagged(デフォルト)扱いになっていた
+        if (ground.CompareTag("Untagged")) ground.tag = "Ground";
 
         ground.SetActive(true);
         ground.transform.position = Vector3.zero;
@@ -179,6 +183,8 @@ public class MushroomForestSpawner : MonoBehaviour
         var s = ground.transform.localScale;
         if (s.x < needed || s.z < needed)
             ground.transform.localScale = new Vector3(needed, 1f, needed);
+
+        ApplyGroundMaterial(ground, ground.transform.localScale.x);
 
         // 薄い MeshCollider は CharacterController が突き抜けやすい → BoxCollider に置換
         var meshCol = ground.GetComponent<MeshCollider>();
@@ -196,6 +202,48 @@ public class MushroomForestSpawner : MonoBehaviour
         box.enabled = true;
 
         Debug.Log($"[MushroomForest] Ground を保証しました（scale={ground.transform.localScale.x:F1}, BoxCollider）");
+    }
+
+    private Material groundMaterialCache;
+
+    /// <summary>地面を単色PlaneからPoly Haven(CC0)の実写テクスチャに置き換える。
+    /// scaleXに応じてタイル数を調整し、1タイルがおよそ4m四方になるようにする。</summary>
+    void ApplyGroundMaterial(GameObject ground, float scaleX)
+    {
+        var renderer = ground.GetComponent<Renderer>();
+        if (renderer == null) return;
+
+        if (groundMaterialCache == null)
+        {
+            var mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            var diff = Resources.Load<Texture2D>("PolyHaven/forest_floor/forest_floor_diff_1k");
+            var nor  = Resources.Load<Texture2D>("PolyHaven/forest_floor/forest_floor_nor_gl_1k");
+            var ao   = Resources.Load<Texture2D>("PolyHaven/forest_floor/forest_floor_ao_1k");
+
+            if (diff != null) mat.SetTexture("_BaseMap", diff);
+            else mat.color = new Color(0.08f, 0.22f, 0.08f); // テクスチャ未導入時のフォールバック
+
+            if (nor != null)
+            {
+                mat.SetTexture("_BumpMap", nor);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+            if (ao != null) mat.SetTexture("_OcclusionMap", ao);
+            mat.SetFloat("_Smoothness", 0.15f);
+            mat.enableInstancing = true;
+
+            groundMaterialCache = mat;
+        }
+
+        // Plane(既定10x10)をタイル張りする。1タイルがおよそ4m四方になるよう枚数を調整
+        float worldSize = scaleX * 10f;
+        float tiles = Mathf.Max(1f, worldSize / 4f);
+        var tileScale = new Vector2(tiles, tiles);
+        groundMaterialCache.SetTextureScale("_BaseMap", tileScale);
+        groundMaterialCache.SetTextureScale("_BumpMap", tileScale);
+        groundMaterialCache.SetTextureScale("_OcclusionMap", tileScale);
+
+        renderer.sharedMaterial = groundMaterialCache;
     }
 
     [ContextMenu("Clear Deco Mushrooms")]
@@ -327,6 +375,9 @@ public class MushroomForestSpawner : MonoBehaviour
         if (frequency > 0f) anim.frequency = frequency;
         else anim.frequency = PentatonicRoots[Random.Range(0, PentatonicRoots.Length)];
 
+        // 巨大ランドマークはForestCullingManagerの距離カリング対象から除外する（遠景の灯台として常時見せたい）
+        anim.isGiant = isGiant;
+
         // 巨大はトリガーも広め
         if (isGiant) anim.triggerRadius = Mathf.Max(anim.triggerRadius, scale * 0.9f);
 
@@ -335,13 +386,26 @@ public class MushroomForestSpawner : MonoBehaviour
         sway.swayAmount = Mathf.Lerp(1.5f, 4f, Mathf.InverseLerp(0.2f, 2.4f, scale));
     }
 
-    void ApplyMat(GameObject go, Color col, Color emission)
+    // [パフォーマンス] 森は数千パーツ規模のため、パーツごとに new Material() すると
+    // GCとバッチング破壊の原因になる。色の組み合わせごとにマテリアルを使い回す。
+    private readonly Dictionary<(Color, Color), Material> materialCache = new Dictionary<(Color, Color), Material>();
+
+    Material GetOrCreateMaterial(Color col, Color emission)
     {
-        var r = go.GetComponent<Renderer>();
+        var key = (col, emission);
+        if (materialCache.TryGetValue(key, out var cached)) return cached;
+
         var mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
         mat.color = col;
         mat.EnableKeyword("_EMISSION");
         mat.SetColor("_EmissionColor", emission);
-        r.material = mat;
+        materialCache[key] = mat;
+        return mat;
+    }
+
+    void ApplyMat(GameObject go, Color col, Color emission)
+    {
+        var r = go.GetComponent<Renderer>();
+        r.sharedMaterial = GetOrCreateMaterial(col, emission);
     }
 }

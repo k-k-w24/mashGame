@@ -51,6 +51,12 @@ public class OrbSpawner : MonoBehaviour
     {
         // MushroomForestSpawner が地面を作るまで少し待つ
         yield return new WaitForSeconds(1.5f);
+
+        // 森の半径よりオーブの散布半径が狭いと外周の豪華なエリアに何も湧かないため合わせる
+        var forestSpawner = FindObjectOfType<MushroomForestSpawner>();
+        if (forestSpawner != null)
+            spawnRadius = Mathf.Max(spawnRadius, forestSpawner.forestRadius);
+
         for (int i = 0; i < maxOrbs; i++)
         {
             SpawnOrb();

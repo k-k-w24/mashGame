@@ -237,27 +237,44 @@ public class ForestAwakening : MonoBehaviour
             sunLight.color     = sunColors[stage];
         }
 
-        ActivateStageObjects(stage);
-        ActivateFireflies(stage);
+        bool stageObjectsApplied = ActivateStageObjects(stage);
+        bool firefliesApplied = ActivateFireflies(stage);
+        Debug.Log($"[ForestAwakening] Stage {stage} applied (stageObjects={stageObjectsApplied}, fireflies={firefliesApplied})");
         UpdateMushroomGlow(mushroomGlowMultiplier[stage]);
         puddleReflection?.SetClarity((float)stage / (clearsPerStage.Length - 1));
     }
 
-    void ActivateStageObjects(int stage)
+    /// <summary>ステージ装飾を更新できたかを返す。未配線は異常終了ではなく任意機能として扱う。</summary>
+    bool ActivateStageObjects(int stage)
     {
+        // 自動生成された ForestAwakening には Inspector 経由の配列参照がない。
+        // 未設定でも覚醒の環境変化を止めないよう、装飾配列は任意扱いにする。
+        if (stageObjects == null)
+        {
+            Debug.LogWarning("[ForestAwakening] stageObjects is not assigned; skipped stage-object update.");
+            return false;
+        }
         for (int i = 0; i < stageObjects.Length; i++)
             if (stageObjects[i] != null)
                 stageObjects[i].SetActive(i < stage);
+        return true;
     }
 
-    void ActivateFireflies(int stage)
+    /// <summary>蛍パーティクルを更新できたかを返す。未配線時は呼び出し側で診断できる。</summary>
+    bool ActivateFireflies(int stage)
     {
+        if (fireflyParticles == null)
+        {
+            Debug.LogWarning("[ForestAwakening] fireflyParticles is not assigned; skipped particle update.");
+            return false;
+        }
         for (int i = 0; i < fireflyParticles.Length; i++)
         {
             if (fireflyParticles[i] == null) continue;
             if (i < stage) fireflyParticles[i].Play();
             else           fireflyParticles[i].Stop();
         }
+        return true;
     }
 
     void UpdateMushroomGlow(float multiplier)

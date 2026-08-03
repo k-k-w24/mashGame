@@ -64,7 +64,8 @@ public class PointSystemUI : MonoBehaviour
     {
         if (levelUpBanner == null) yield break;
         Color unlockColor = ps.GetLevelColor();
-        levelUpBannerText.text = $"🌟 Level Up! Lv {newLevel}\nキノコの新色をアンロック！";
+        string title = PointSystem.GetLevelTitle(newLevel);
+        levelUpBannerText.text = $"🌟 Level Up! Lv {newLevel} ― {title}\nキノコの新色をアンロック！";
         levelUpBannerText.color = unlockColor;
         levelUpBanner.SetActive(true);
         yield return new WaitForSeconds(3f);
@@ -110,7 +111,9 @@ public class PointSystemUI : MonoBehaviour
         barBgRt.pivot = new Vector2(0f, 1f);
         barBgRt.anchoredPosition = new Vector2(0f, 16f);
         barBgRt.sizeDelta = new Vector2(300f, 10f);
-        barBg.AddComponent<Image>().color = new Color(1f, 1f, 1f, 0.15f);
+        var barBgImg = barBg.AddComponent<Image>();
+        barBgImg.color = new Color(1f, 1f, 1f, 0.15f);
+        barBgImg.raycastTarget = false; // 装飾のみ。タッチUIのボタンを奪わないようにする
 
         var barFillObj = CreateUIObject("LevelBarFill", barBg.transform);
         var barFillRt = barFillObj.GetComponent<RectTransform>();
@@ -123,6 +126,7 @@ public class PointSystemUI : MonoBehaviour
         levelBarFill.type = Image.Type.Filled;
         levelBarFill.fillMethod = Image.FillMethod.Horizontal;
         levelBarFill.fillAmount = 0f;
+        levelBarFill.raycastTarget = false;
 
         // ── 画面中央: レベルアップバナー（通常は非表示） ──
         levelUpBanner = CreateUIObject("LevelUpBanner", canvasObj.transform);
@@ -132,6 +136,7 @@ public class PointSystemUI : MonoBehaviour
         bannerRt.sizeDelta = new Vector2(600f, 120f);
         var bannerBg = levelUpBanner.AddComponent<Image>();
         bannerBg.color = new Color(0.05f, 0.1f, 0.08f, 0.85f);
+        bannerBg.raycastTarget = false; // 装飾のみ。タッチUIのボタンを奪わないようにする
 
         levelUpBannerText = CreateTMP("BannerText", levelUpBanner.transform,
             "", 30, Vector2.zero, new Vector2(560f, 100f),
@@ -184,9 +189,24 @@ public class PointSystemUI : MonoBehaviour
 
     static void EnsureEventSystem()
     {
-        if (Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>() != null) return;
-        var go = new GameObject("EventSystem");
-        go.AddComponent<UnityEngine.EventSystems.EventSystem>();
-        go.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+        // [バグ監査] 「無ければ作る」だけだとAssignDefaultActions()が呼ばれないまま
+        // EventSystemが確定してしまうケースがあり、その場合タッチ/クリックが一切効かなくなる。
+        // TitleScreen.EnsureEventSystem()と同じく、既存でも必ずAssignDefaultActions()を呼び直す。
+        var es = Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>();
+        UnityEngine.InputSystem.UI.InputSystemUIInputModule uiModule;
+        if (es != null)
+        {
+            uiModule = es.GetComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+            if (uiModule == null) uiModule = es.gameObject.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+        }
+        else
+        {
+            var go = new GameObject("EventSystem");
+            es = go.AddComponent<UnityEngine.EventSystems.EventSystem>();
+            uiModule = go.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+        }
+        uiModule.AssignDefaultActions();
+        uiModule.enabled = true;
+        es.enabled = true;
     }
 }

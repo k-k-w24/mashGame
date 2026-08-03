@@ -44,6 +44,7 @@ public class MushroomWindSway : MonoBehaviour
     private float gustTimer = 0f;
     private bool gustActive = false;
     private float gustElapsed = 0f;
+    private DecoMushroomAnim linkedAnim; // 同じGameObjectに付くDecoMushroomAnim（MushroomForestSpawner.SpawnDeco参照）
 
     void Start()
     {
@@ -51,10 +52,14 @@ public class MushroomWindSway : MonoBehaviour
         phaseOffset  = Random.Range(0f, Mathf.PI * 2f);
         noiseOffset  = Random.Range(0f, 1000f);
         gustTimer    = Random.Range(0f, gustInterval); // 発生タイミングをずらす
+        linkedAnim   = GetComponent<DecoMushroomAnim>();
     }
 
     void Update()
     {
+        // [パフォーマンス] ForestCullingManagerに遠距離と判定された個体は風揺れも止める
+        if (linkedAnim != null && linkedAnim.IsCulled) return;
+
         UpdateGust();
 
         // 風方向の揺れ

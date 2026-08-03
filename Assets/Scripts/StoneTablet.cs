@@ -28,9 +28,11 @@ public class StoneTablet : MonoBehaviour
     public string[] storyFragments = {
         "大地が歌を忘れた日、\nキノコたちは沈黙した。\nその音色を取り戻す者よ—",
         "七つのメロディが揃うとき、\n森は深い眠りから覚める。\n最初の音は、記憶の音。",
-        "昔、この森に音楽師が住んでいた。\n彼の奏でる音は木々を育て、\n花を咲かせ、光を呼んだ。",
+        "昔、この森に音楽師が住んでいた。\n彼の奏でる音は木々を育て、\n花を咲かせ、光を呼んだ。\n" +
+            "――もっとも本人いわく、\n本当に欲しかったのは静かな夜に\nぐっすり眠ることだけだったらしい。",
         "石碑に刻まれた文字:\n『音は命、沈黙は死、\nメロディは橋—この世とあの世を繋ぐ』",
-        "森の奥に眠る大きなキノコ。\nすべてのメロディが揃う日、\n彼は目を覚ます。",
+        "森の奥に眠る大きなキノコ。\nすべてのメロディが揃う日、\n彼は目を覚ます。\n" +
+            "（彼のいびきが、この森に吹く風の正体だという説もある）",
     };
 
     private static readonly string runeCharPool = "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ";
@@ -55,6 +57,7 @@ public class StoneTablet : MonoBehaviour
 
     // MelodyChallenge への参照を保持（OnDestroy でちゃんと購読解除するため）
     private MelodyChallenge melodyRef;
+    private GameUI gameUIRef; // storyText背景パネルの表示/非表示を切り替えるため
 
     void Start()
     {
@@ -88,6 +91,27 @@ public class StoneTablet : MonoBehaviour
         {
             melodyRef = MelodyChallenge.Instance;
             melodyRef.OnMelodyComplete += OnMelodyComplete;  // Action<int>
+        }
+
+        // storyTextが未設定(Inspector未配線)なら、GameUIが自動生成した共有ストーリーラベルに接続する
+        // （storyFragmentsがこれまで画面に一切表示されていなかった問題の修正）
+        if (storyText == null)
+        {
+            gameUIRef = FindObjectOfType<GameUI>();
+            if (gameUIRef != null) storyText = gameUIRef.GetStoryPopupText();
+        }
+        else
+        {
+            gameUIRef = FindObjectOfType<GameUI>();
+        }
+
+        // 前回セッションで既に解読済みの場合、Start()時点のRevealInstant()では
+        // まだstoryTextが未配線だったため反映できていなかった分をここで補う
+        if (isRevealed && storyText != null && tabletIndex < storyFragments.Length)
+        {
+            gameUIRef?.SetStoryPopupVisible(true);
+            storyText.text  = storyFragments[tabletIndex];
+            storyText.alpha = 1f;
         }
     }
 
@@ -164,6 +188,7 @@ public class StoneTablet : MonoBehaviour
         // ストーリーテキストをフェードイン
         if (storyText != null && tabletIndex < storyFragments.Length)
         {
+            gameUIRef?.SetStoryPopupVisible(true);
             storyText.text  = storyFragments[tabletIndex];
             storyText.alpha = 0f;
             float t = 0f;
@@ -173,6 +198,19 @@ public class StoneTablet : MonoBehaviour
                 storyText.alpha = Mathf.Clamp01(t);
                 yield return null;
             }
+
+            // 全石碑で1つのラベルを共有しているため、読み終えたら自動でフェードアウトさせて
+            // 別の石碑に近づいたときに古いテキストが残り続けないようにする
+            yield return new WaitForSeconds(6f);
+            t = 0f;
+            while (t < 1f)
+            {
+                t += Time.deltaTime * 0.5f;
+                storyText.alpha = Mathf.Clamp01(1f - t);
+                yield return null;
+            }
+            storyText.text = "";
+            gameUIRef?.SetStoryPopupVisible(false);
         }
 
         PlayerPrefs.SetInt("Tablet_Revealed_" + tabletIndex, 1);

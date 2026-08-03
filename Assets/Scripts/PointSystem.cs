@@ -23,12 +23,33 @@ public class PointSystem : MonoBehaviour
     [Tooltip("1日に稼げるEPの上限を設けるか。DESIGN_PROPOSAL.md セクションAで議論した結果、" +
              "「やり込みたい日はしっかり伸ばせるが、極端な連続狩りだけは抑える」ラインとして導入する。")]
     public bool enableDailyCap = true;
-    [Tooltip("1日の上限EP。Lv2到達(200EP)を2-3セッションで超えられる程度の余裕を持たせた値。")]
-    public int dailyEPCap = 800;
+    [Tooltip("1日の上限EP。Lv2到達(200EP)を2-3セッションで超えられる程度の余裕を持たせた値。" +
+             "※以前は800だったが、1周プレイ分(約1470EP)より低くセッション中に無音で頭打ちになっていたため引き上げ。")]
+    public int dailyEPCap = 3000;
 
     [Header("Level Config")]
     [Tooltip("各レベルに必要な累積EP")]
     public int[] levelThresholds = { 0, 200, 500, 1000, 2000, 3500, 5500, 8000, 11000, 15000 };
+
+    // [ユーモア注入] 無機質な「Lv N」だけでなく、ちょっと笑える二つ名を添える
+    public static readonly string[] LevelTitles = {
+        "見習いキノコ聴き",        // Lv1
+        "ちょっと耳が良い人",       // Lv2
+        "森のリズム係",            // Lv3
+        "自称・音感マスター",       // Lv4
+        "キノコに一目置かれる者",   // Lv5
+        "森の空気を読む達人",       // Lv6
+        "伝説になりかけの人",       // Lv7
+        "森の音楽顧問",            // Lv8
+        "半分キノコ",              // Lv9
+        "森そのもの",              // Lv10 (MAX)
+    };
+
+    public static string GetLevelTitle(int level)
+    {
+        int idx = Mathf.Clamp(level - 1, 0, LevelTitles.Length - 1);
+        return LevelTitles[idx];
+    }
 
     [Header("Rewards per Level")]
     public Color[] unlockColors = {
@@ -51,7 +72,7 @@ public class PointSystem : MonoBehaviour
     [Header("UI (任意)")]
     public TMPro.TextMeshProUGUI epText;
     public TMPro.TextMeshProUGUI levelText;
-    public TMPro.TextMeshProUGUI levelUpBanner;  // 一時的に表示するLvUPバナー
+    // レベルアップバナーの表示は PointSystemUI が一元的に担当する（旧: ここにも重複実装があった）
 
     // Public properties
     public int TotalEP     => PlayerPrefs.GetInt(KEY_EP, 0);
@@ -79,13 +100,26 @@ public class PointSystem : MonoBehaviour
 
     System.Collections.IEnumerator BindEvents()
     {
-        yield return new WaitForSeconds(0.3f);
+        // [バグ監査] 固定0.3秒待ちの一発チェックだと、MelodyChallengeの生成が遅れた場合に
+        // 永久に購読漏れ（EPが一切もらえない）になっていたため、ポーリング＋タイムアウトに変更する。
+        float waited = 0f;
+        while (MelodyChallenge.Instance == null && waited < 5f)
+        {
+            waited += Time.deltaTime;
+            yield return null;
+        }
 
         var mc = MelodyChallenge.Instance;
         if (mc != null)
         {
-            mc.OnCorrectNote    += (_) => AddEP(epPerNote, "Note");
+            // OnCorrectNoteではなくOnEPEligibleNoteを使う：ミス→リトライで既に正解済みの
+            // 音を再度当てただけではEPが加算されないようにするため（経済バグ修正）
+            mc.OnEPEligibleNote += (_) => AddEP(epPerNote, "Note");
             mc.OnMelodyComplete += (_) => AddEP(epPerMelodyClear, "MelodyClear");
+        }
+        else
+        {
+            Debug.LogWarning("[PointSystem] MelodyChallengeが見つからず、EP付与を購読できませんでした");
         }
     }
 
@@ -157,8 +191,7 @@ public class PointSystem : MonoBehaviour
         {
             PlayerPrefs.SetInt(KEY_LEVEL, newLevel);
             PlayerPrefs.Save();
-            OnLevelUp?.Invoke(newLevel);
-            StartCoroutine(ShowLevelUpBanner(newLevel));
+            OnLevelUp?.Invoke(newLevel); // レベルアップバナーの表示自体はPointSystemUIが担当（二重管理を避けるため）
             Debug.Log($"[PointSystem] 🎉 Lv UP! {currentLevel} → {newLevel}");
 
             // アンロック付与
@@ -220,15 +253,6 @@ public class PointSystem : MonoBehaviour
         int start = levelThresholds[idx];
         int end   = levelThresholds[idx + 1];
         return Mathf.Clamp01((float)(TotalEP - start) / (end - start));
-    }
-
-    System.Collections.IEnumerator ShowLevelUpBanner(int level)
-    {
-        if (levelUpBanner == null) yield break;
-        levelUpBanner.text = $"🌟 Level Up! → Lv {level}";
-        levelUpBanner.gameObject.SetActive(true);
-        yield return new WaitForSeconds(3f);
-        levelUpBanner.gameObject.SetActive(false);
     }
 
     void RefreshUI()

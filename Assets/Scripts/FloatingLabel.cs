@@ -53,6 +53,13 @@ public class FloatingLabel : MonoBehaviour
     {
         if (tmp == null) return;
 
+        // Start() 時点でPlayerがまだ存在しない生成順序だと永久に表示されなかったためポーリング化
+        if (player == null)
+        {
+            var playerObj = GameObject.FindWithTag("Player");
+            if (playerObj != null) player = playerObj.transform;
+        }
+
         // カメラの方向に向かせる（ビルボード）
         var cam = Camera.main;
         if (cam != null)

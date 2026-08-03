@@ -15,7 +15,13 @@ public class FollowCamera : MonoBehaviour
         if (target == null)
         {
             var p = GameObject.FindWithTag("Player");
-            if (p != null) target = p.transform;
+            if (p != null)
+            {
+                target = p.transform;
+                // 取得した最初のフレームで即座にスナップ（Lerpだと開始位置からスイングして見える）
+                transform.position = target.position + offset;
+                transform.LookAt(target.position + Vector3.up * 0.5f);
+            }
             return;
         }
 

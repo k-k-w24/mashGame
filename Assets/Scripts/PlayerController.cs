@@ -24,9 +24,15 @@ public class PlayerController : MonoBehaviour
     [Header("Run (Shift・リアリティUP)")]
     [Tooltip("Shift押下時の速度倍率")]
     public float runMultiplier = 1.6f;
+    [Tooltip("仮想スティックをこの割合以上倒すと走る（Shiftキーの無いタッチ操作用）")]
+    [Range(0.5f, 1f)] public float runStickThreshold = 0.85f;
 
     [Header("Jump / Landing (リアリティUP)")]
     public float jumpHeight = 1.4f;
+    [Tooltip("地面を離れた直後もジャンプを受け付ける猶予時間（コヨーテタイム）")]
+    public float coyoteTime = 0.12f;
+    [Tooltip("着地前に押したジャンプ入力を憶えておく猶予時間（入力バッファ）")]
+    public float jumpBufferTime = 0.12f;
     [Tooltip("着地スクワットの潰れ具合（1に近いほど控えめ）")]
     [Range(0.5f, 1f)] public float landingSquatScale = 0.75f;
     public float landingSquatDuration = 0.18f;
@@ -42,6 +48,10 @@ public class PlayerController : MonoBehaviour
     private bool isRunning = false;
     private FootstepSystem footstepSystem;
     private Vector3 baseLocalScale = Vector3.one;
+    private Coroutine landingSquatCoroutine;
+    private const float FallRecoveryY = -25f; // これより下に落ちたら地面に復帰させる（ソフトロック防止）
+    private float lastGroundedTime = -999f;
+    private float lastJumpPressedTime = -999f;
 
     void Awake()
     {
@@ -134,6 +144,24 @@ public class PlayerController : MonoBehaviour
         }
     }
 
+    /// <summary>Xキー攻撃用に、一番近いCuteForestEnemyを返す（見つからなければnull）</summary>
+    CuteForestEnemy GetNearestEnemy(Vector3 position)
+    {
+        CuteForestEnemy nearest = null;
+        float nearestDist = float.MaxValue;
+        foreach (var e in CuteForestEnemy.ActiveEnemies)
+        {
+            if (e == null) continue;
+            float d = Vector3.Distance(position, e.transform.position);
+            if (d < nearestDist)
+            {
+                nearestDist = d;
+                nearest = e;
+            }
+        }
+        return nearest;
+    }
+
     void Update()
     {
         float h = 0f;
@@ -149,13 +177,40 @@ public class PlayerController : MonoBehaviour
             if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) v -= 1f;
             if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed)   v += 1f;
             shiftHeld    = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
-            jumpPressed  = keyboard.spaceKey.wasPressedThisFrame;
+            // Cキーもジャンプの追加バインドとして受け付ける（Spaceと併用可）
+            jumpPressed  = keyboard.spaceKey.wasPressedThisFrame || keyboard.cKey.wasPressedThisFrame;
+
+            // Xキー(「攻撃」) = 一番近いキノコ・一番近い敵のうち、より近い方だけ反応させる
+            // （[バグ修正] 以前は両方が射程内だと同時に発動し、音とEP加算が重なって混乱していた）
+            if (keyboard.xKey.wasPressedThisFrame)
+            {
+                var nearestMushroom = MushroomManager.Instance?.GetNearestMushroom(transform.position);
+                var nearestEnemy = GetNearestEnemy(transform.position);
+
+                float mushroomDist = nearestMushroom != null ? Vector3.Distance(transform.position, nearestMushroom.transform.position) : float.MaxValue;
+                float enemyDist = nearestEnemy != null ? Vector3.Distance(transform.position, nearestEnemy.transform.position) : float.MaxValue;
+
+                if (mushroomDist <= enemyDist)
+                    nearestMushroom?.TryManualActivate(transform.position);
+                else
+                    nearestEnemy?.TryManualActivate(transform.position);
+            }
         }
 
-        Vector3 inputDir = new Vector3(h, 0, v).normalized;
+        // タッチ操作を合算する（キーボードを置き換えるのではなく加算。PC/Editorの挙動は変えない）
+        Vector2 stick = TouchControlsUI.MoveInput;
+        h += stick.x;
+        v += stick.y;
+        if (TouchControlsUI.ConsumeJumpPressed()) jumpPressed = true;
 
-        // 走り/歩き切り替え（Shift・リアリティUP）
-        isRunning = shiftHeld && inputDir.magnitude > 0.1f;
+        // normalizeだとスティックの倒し量(歩き↔走りの中間)が全て最大速に潰れるため、ClampMagnitudeにする
+        // （キーボードのみの場合は(±1,0,±1)なのでクランプ後も従来のnormalizedと実質同じ結果になる）
+        Vector3 inputDir = Vector3.ClampMagnitude(new Vector3(h, 0f, v), 1f);
+        if (inputDir.sqrMagnitude < 0.0225f) inputDir = Vector3.zero; // 指ブレ吸収のデッドゾーン(0.15)
+
+        // 走り/歩き切り替え（Shiftキー、またはスティックを深く倒した場合・リアリティUP）
+        bool stickRun = stick.magnitude >= runStickThreshold;
+        isRunning = (shiftHeld || stickRun) && inputDir.magnitude > 0.1f;
         float targetSpeed = moveSpeed * (isRunning ? runMultiplier : 1f);
         footstepSystem?.SetRunning(isRunning);
 
@@ -174,9 +229,18 @@ public class PlayerController : MonoBehaviour
 
         cc.Move(currentMoveVelocity * Time.deltaTime);
 
-        // ジャンプ
-        if (jumpPressed && cc.isGrounded)
+        // ジャンプ（コヨーテタイム＋入力バッファ）
+        if (cc.isGrounded) lastGroundedTime = Time.time;
+        if (jumpPressed) lastJumpPressedTime = Time.time;
+
+        bool withinCoyoteTime = Time.time - lastGroundedTime <= coyoteTime;
+        bool withinJumpBuffer = Time.time - lastJumpPressedTime <= jumpBufferTime;
+        if (withinJumpBuffer && withinCoyoteTime)
+        {
             velocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            lastJumpPressedTime = -999f; // 同じ入力で連続ジャンプしないよう消費する
+            lastGroundedTime = -999f;
+        }
 
         // 重力
         if (cc.isGrounded && velocity.y < 0)
@@ -187,8 +251,18 @@ public class PlayerController : MonoBehaviour
 
         // 着地アニメーション（スクワット・リアリティUP）
         if (cc.isGrounded && !wasGroundedLastFrame)
-            StartCoroutine(LandingSquat());
+        {
+            if (landingSquatCoroutine != null) StopCoroutine(landingSquatCoroutine);
+            landingSquatCoroutine = StartCoroutine(LandingSquat());
+        }
         wasGroundedLastFrame = cc.isGrounded;
+
+        // マップ外へ落下し続けるソフトロックを防止（地面の外周には境界がないため）
+        if (transform.position.y < FallRecoveryY)
+        {
+            SnapToGround();
+            currentMoveVelocity = Vector3.zero;
+        }
     }
 
     IEnumerator LandingSquat()

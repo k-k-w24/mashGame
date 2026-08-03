@@ -37,6 +37,7 @@ public class GameManager : MonoBehaviour
 
     // イベント
     public System.Action<GameState> OnStateChanged;
+    public System.Action<int> OnCountdownTick; // 3,2,1,0(=スタート合図)
 
     void Awake()
     {
@@ -55,12 +56,25 @@ public class GameManager : MonoBehaviour
 
     IEnumerator BindMelodyChallengeEvents()
     {
-        yield return new WaitForSeconds(0.2f);
+        // [バグ監査] 固定0.2秒待ちの一発チェックだと、MelodyChallengeの生成が
+        // 端末の負荷等で0.2秒を超えて遅れた場合に永久に購読漏れ（クリア/ゲームオーバー判定が動かない）
+        // になっていたため、ポーリング＋タイムアウトに変更する。
+        float waited = 0f;
+        while (MelodyChallenge.Instance == null && waited < 5f)
+        {
+            waited += Time.deltaTime;
+            yield return null;
+        }
+
         var mc = MelodyChallenge.Instance;
         if (mc != null)
         {
             mc.OnMelodyComplete += HandleLevelClear;
             mc.OnMistake        += HandleMistake;
+        }
+        else
+        {
+            Debug.LogWarning("[GameManager] MelodyChallengeが見つからず、クリア/ミス判定を購読できませんでした");
         }
     }
 
@@ -111,6 +125,10 @@ public class GameManager : MonoBehaviour
         {
             Time.timeScale = 1f;
         }
+        else if (newState == GameState.Paused)
+        {
+            Time.timeScale = 0f;
+        }
         else if (newState == GameState.GameOver)
         {
             Time.timeScale = 0f;
@@ -120,14 +138,15 @@ public class GameManager : MonoBehaviour
 
     IEnumerator StartCountdown()
     {
-        // 3,2,1,スタート！のカウントダウン
-        Debug.Log("[GameManager] 3...");
-        yield return new WaitForSecondsRealtime(1f);
-        Debug.Log("[GameManager] 2...");
-        yield return new WaitForSecondsRealtime(1f);
-        Debug.Log("[GameManager] 1...");
-        yield return new WaitForSecondsRealtime(1f);
+        // 3,2,1,スタート！のカウントダウン（画面表示は GameUI が OnCountdownTick を購読）
+        for (int n = 3; n >= 1; n--)
+        {
+            Debug.Log($"[GameManager] {n}...");
+            OnCountdownTick?.Invoke(n);
+            yield return new WaitForSecondsRealtime(1f);
+        }
         Debug.Log("[GameManager] スタート！");
+        OnCountdownTick?.Invoke(0);
         ChangeState(GameState.Playing);
     }
 
